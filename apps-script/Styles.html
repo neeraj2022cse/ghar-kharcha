@@ -330,4 +330,88 @@ main{padding:16px 15px calc(100px + env(safe-area-inset-bottom));}
 }
 @media(max-width:340px){.hero.hero-tap .hero-amount{font-size:28px;}.metric-symbol{width:23px;height:23px;flex-basis:23px;}.breakdown-header>span{font-size:9px;}}
 @media(prefers-reduced-motion:reduce){.cat-bar.segmented-progress i{transition:none;}}
+
+/* V3.4 Planned Expenses — independent calendar, no alerts/notifications. */
+.bottom-nav{grid-template-columns:repeat(6,minmax(0,1fr));padding-inline:2px}
+.nav-item{font-size:9px;gap:3px;white-space:nowrap;min-width:0}
+.nav-icon{width:38px;height:31px;display:grid;place-items:center;border-radius:12px}
+.nav-icon .ui-svg{width:19px;height:19px}
+.planner-title{margin-bottom:13px}
+.planner-notice{display:flex;gap:9px;align-items:flex-start;color:#416f5e;background:#e9f7f0;border:1px solid #dbeee4;border-radius:13px;font-size:11px;line-height:1.5;padding:11px 12px;margin-bottom:12px}
+.planner-notice .ui-svg{flex:0 0 18px;width:18px;height:18px;color:#208c72;margin-top:1px}
+.planner-toolbar{padding:14px;margin-bottom:10px}
+.planner-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px;background:#edf5f0;border:1px solid #e4eee8;border-radius:13px;padding:4px}
+.planner-mode{border:0;background:transparent;color:#587569;padding:10px 4px;font-size:12px;font-weight:800;border-radius:10px}
+.planner-mode.active{background:#0d765c;color:#fff;box-shadow:0 4px 12px #0e66431d}
+.planner-period-controls{display:flex;align-items:center;justify-content:space-between;gap:9px;margin:14px 0 10px}
+.planner-period-controls .round-button{flex:0 0 39px}
+.planner-period-label{min-width:0;flex:1;display:grid;text-align:center;justify-items:center;gap:5px}
+.planner-period-label>span{font-size:17px;font-weight:850;letter-spacing:-.5px;color:#19473c}
+.planner-period-label input{border:1px solid #e0eee5;background:#fbfffc;color:#386b5b;max-width:165px;width:100%;border-radius:9px;padding:6px;font-size:11px;text-align:center}
+.planner-period-label input.hidden{display:none}
+.planner-year-selector{margin:5px auto 9px;display:flex;align-items:center;justify-content:center;gap:10px;font-size:11px;color:#6b8277;font-weight:750}
+.planner-year-selector select{border:1px solid #dbece3;background:#f8fcf9;padding:8px 14px;border-radius:10px;color:#17664f;font-weight:750}
+.planner-toolbar-bottom{display:flex;align-items:center;justify-content:space-between;gap:9px}
+.planner-add-button{background:#0d8163;color:white;border:0;display:inline-flex;align-items:center;justify-content:center;gap:6px;border-radius:12px;padding:11px 12px;min-height:41px;font-size:11px;font-weight:850;box-shadow:0 5px 13px #16826624}
+.planner-add-button .ui-svg{width:16px;height:16px}
+.planner-summary-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:17px}
+.planner-stat{display:flex;align-items:center;gap:8px;background:white;border:1px solid #e3eee8;border-radius:16px;padding:12px 10px;box-shadow:0 5px 17px #22583d08;min-width:0}
+.planner-stat-icon{flex:0 0 35px;width:35px;height:35px;display:grid;place-items:center;border-radius:11px;background:#e9f7ef;color:#1a8b6b}
+.planner-stat-icon.tone-amber{background:#fff5e7;color:#be8a34}
+.planner-stat-icon .ui-svg{width:19px;height:19px}
+.planner-stat div{min-width:0;display:grid;gap:2px}
+.planner-stat div>span{font-size:10px;color:#81948a}
+.planner-stat strong{font-size:16px;color:#1e483b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.planner-list-title{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:10px 1px 12px}
+.planner-list-title h2{font-size:17px;margin:0;color:#193d32}
+.planner-list-title>span{font-size:10px;color:#82958b;text-align:right}
+.planner-list{display:grid;gap:10px}
+.planner-item{display:flex;align-items:flex-start;gap:11px;background:white;border:1px solid #e6eee8;border-radius:17px;padding:13px;box-shadow:0 6px 16px rgba(30,81,56,.04)}
+.planner-entry-icon{width:39px;height:39px;flex:0 0 39px;border-radius:13px;display:grid;place-items:center;color:#196f55;background:#e9f7ef}
+.planner-entry-icon.tone-violet{background:#efedff;color:#7668cf}
+.planner-entry-icon.tone-amber{background:#fff3e5;color:#c18b3b}
+.planner-entry-icon.tone-sky{background:#e9f2ff;color:#507fc5}
+.planner-entry-icon.tone-coral{background:#fff0ed;color:#d47470}
+.planner-entry-icon .ui-svg{width:20px;height:20px}
+.planner-item-main{min-width:0;flex:1}
+.planner-item-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.planner-item-head strong{font-size:13px;color:#23463a;line-height:1.35;min-width:0;overflow-wrap:anywhere}
+.planner-item-amount{font-size:13px;color:#235a49;font-weight:850;white-space:nowrap}
+.planner-item-sub{font-size:11px;color:#84988b;margin:4px 0 7px}
+.planner-item-badges{display:flex;gap:6px;flex-wrap:wrap}
+.planner-item-badges>span{font-size:9px;color:#287d65;background:#ecf7f0;border-radius:99px;display:inline-flex;align-items:center;gap:4px;padding:4px 8px;font-weight:750}
+.planner-item-badges .ui-svg{width:11px;height:11px}
+.planner-item-badges .done-badge{color:#47846e;background:#dbf4e7}
+.planner-item-note{font-size:11px;line-height:1.5;color:#6e887a;margin:9px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.planner-item.is-done{border-color:#cfeedd;background:#fcfffd}
+.planner-item-actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:10px}
+.planner-item-actions button{border-radius:9px;border:1px solid #dceae1;background:#f9fcfa;color:#29765e;font-size:10px;font-weight:800;min-height:33px;padding:7px 9px;display:inline-flex;gap:5px;align-items:center}
+.planner-item-actions .planner-done{background:#e5f6ed;border-color:#ceecd9;color:#147556}
+.planner-item-actions .planner-done.is-done{background:#fff;border-color:#dbe9e0}
+.planner-item-actions .planner-small-action.danger{color:#b96368}
+.planner-item-actions .ui-svg{width:13px;height:13px}
+.planner-empty{padding:26px 15px;text-align:center;display:grid;justify-items:center;gap:8px;color:#81968a}
+.planner-empty>.ui-svg{height:34px;width:34px;color:#4aa78a}
+.planner-empty strong{color:#385f50;font-size:13px}
+.planner-empty span{font-size:11px}
+.planner-year-list{padding:1px 13px}
+.planner-year-row{width:100%;min-width:0;display:flex;align-items:center;gap:10px;text-align:left;background:none;border:0;border-bottom:1px solid #edf2ee;padding:11px 0;color:#254b3d}
+.planner-year-row:last-child{border:0}
+.planner-month-pill{width:42px;min-width:42px;border-radius:9px;background:#dff6ed;color:#13795d;text-align:center;padding:10px 4px;font-size:11px;font-weight:850}
+.mp-1,.mp-4{background:#ecefff;color:#696bc4}.mp-2,.mp-5{background:#fff1e9;color:#b97e54}.mp-3{background:#e8f4ff;color:#5182b4}
+.planner-year-info{min-width:0;flex:1;display:grid;gap:3px}
+.planner-year-info strong{font-size:12px}
+.planner-year-info small{font-size:10px;color:#8c9d92;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.planner-year-amount{font-size:11px;font-weight:850;white-space:nowrap}
+.planner-year-row>.ui-svg{width:15px;height:15px;color:#a2b3aa}
+.planner-editor{margin-top:15px;padding:16px!important;scroll-margin-top:15px}
+.planner-form-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.planner-form-heading h2{margin:0 0 8px;font-size:19px}
+.planner-icon-button{background:#f1f6f2;border:1px solid #e2eee5;border-radius:10px;font-size:20px;width:34px;height:34px;line-height:1;color:#587466}
+.planner-editor textarea{font:inherit;color:var(--ink);border:1px solid #dce9e2;border-radius:11px;min-height:88px;width:100%;resize:vertical;padding:12px;background:#fff;line-height:1.5}
+.planner-editor textarea:focus-visible{outline:3px solid #77cabb;outline-offset:2px}
+.planner-form-actions{display:flex;gap:9px;margin-top:13px}
+.planner-form-actions>*{flex:1;min-width:0}
+@media(max-width:360px){.nav-item{font-size:8px}.nav-icon{width:30px;height:28px}.nav-icon .ui-svg{width:17px;height:17px}.planner-stat{padding:9px 8px;gap:6px}.planner-stat-icon{width:29px;height:29px;flex-basis:29px}.planner-stat strong{font-size:14px}.planner-stat div>span{font-size:9px}.planner-item{padding:10px;gap:8px}.planner-entry-icon{width:33px;height:33px;flex-basis:33px}.planner-item-amount{font-size:11px}.planner-toolbar{padding:11px}.planner-add-button{font-size:10px;padding-inline:7px}.planner-year-row{gap:6px}.planner-month-pill{min-width:36px;width:36px}}
+
 </style>
