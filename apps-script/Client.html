@@ -17,6 +17,7 @@ const ICON_PATHS = Object.freeze({
   'chevron-right':'<path d="m9 18 6-6-6-6"/>',
   'arrow-right':'<path d="M5 12h14m-7-7 7 7-7 7"/>',
   'refresh-cw':'<path d="M3 11a9 9 0 0 1 15.36-6.36L21 7"/><path d="M21 3v4h-4"/><path d="M21 13a9 9 0 0 1-15.36 6.36L3 17"/><path d="M3 21v-4h4"/>',
+  'calendar-check':'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18m-12 6 2 2 4-4"/>',
   'calendar-days':'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18M8 14h.01M12 14h.01M16 14h.01"/>',
   'lock-keyhole':'<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4M12 15v2"/>',
   'shield-check':'<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/><path d="m9 12 2 2 4-4"/>',
@@ -75,8 +76,9 @@ function categoryPresentation(cat){
 function categoryAvatar(cat){const view=categoryPresentation(cat);return `<span class="cat-dot icon-${view.tone}">${iconMarkup(view.icon)}</span>`;}
 
 const $=id=>document.getElementById(id);
-const defaultData=()=>({version:5,entries:[],categories:CAT_NAMES.map((c,i)=>({id:'cat_'+i,name:c[0],kind:c[1]})),plans:{},categoryBudgets:{},categoryBudgetOverrides:{},creditCardSettings:{openingMonth:'2026-01',openingAmount:0}});
+const defaultData=()=>({version:6,entries:[],categories:CAT_NAMES.map((c,i)=>({id:'cat_'+i,name:c[0],kind:c[1]})),plans:{},categoryBudgets:{},categoryBudgetOverrides:{},creditCardSettings:{openingMonth:'2026-01',openingAmount:0},reminders:[],reminderOccurrences:[]});
 let data=defaultData(), selectedMonth=localMonth(new Date()), currentView='home', editingId=null, toastTimer=null, busy=false, ready=false, sessionToken=null, followCurrentMonth=true, analyticsYear=new Date().getFullYear();
+let plannerMonth=localMonth(new Date()),plannerMode='month',plannerYear=new Date().getFullYear(),editingReminderId=null,plannerFormOpen=false,lastPlannerCurrentMonth=localMonth(new Date()),plannerFollowCurrent=true;
 const INR=new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:2,minimumFractionDigits:0});
 function money(n){return INR.format(Number(n)||0);}
 function localDate(d){return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;}
@@ -109,6 +111,8 @@ function monthStartDate() {
 }
 function checkCalendarRollover() {
   const actual = localMonth(new Date());
+  if(plannerFollowCurrent && plannerMode==='month'){plannerMonth=actual;plannerYear=Number(actual.slice(0,4));if(currentView==='planner')renderPlanner();}
+  lastPlannerCurrentMonth=actual;
   if (followCurrentMonth && actual !== selectedMonth && Number(actual.slice(0,4))>=FIRST_YEAR) {
     setMonth(actual,true);
     if(!editingId) $('entry-date').value=monthStartDate();
@@ -152,7 +156,7 @@ async function unlockWithPin(event) {
     data=defaultData();
     const snapshot=await api('getAppData');
     acceptSnapshot(snapshot);
-    selectedMonth=localMonth(new Date());followCurrentMonth=true;
+    selectedMonth=localMonth(new Date());followCurrentMonth=true;plannerMonth=localMonth(new Date());plannerYear=Number(plannerMonth.slice(0,4));plannerFollowCurrent=true;
     $('history-month').value=selectedMonth;
     clearForm();render();navigate('home');setBusy(false);
     $('pin-gate').classList.add('hidden');
@@ -171,12 +175,13 @@ function acceptSnapshot(snapshot){
   if(!snapshot || !Array.isArray(snapshot.entries)||!Array.isArray(snapshot.categories)||!snapshot.plans)throw Error('Invalid response from Google Sheets.');
   // Fail closed on a mixed deployment. V3.2 UI + V3 backend silently discards card flags.
   const caps=snapshot.capabilities||{};
-  if(Number(snapshot.version)<5 || !caps.creditCardFlag || !caps.allCategoryBudgets ||
+  if(Number(snapshot.version)<6 || !caps.plannedExpenses || !caps.creditCardFlag || !caps.allCategoryBudgets ||
      !caps.cardOpeningBalance || !caps.financialReconciliation) {
-    throw Error('Outdated Apps Script backend detected. Do not record expenses until the full V3.3 code is deployed together.');
+    throw Error('Outdated Apps Script backend detected. Deploy the entire V3.4 app together before saving data.');
   }
   data={...snapshot,categoryBudgets:snapshot.categoryBudgets||{},categoryBudgetOverrides:snapshot.categoryBudgetOverrides||{},
-    creditCardSettings:snapshot.creditCardSettings||{openingMonth:'2026-01',openingAmount:0}};
+    creditCardSettings:snapshot.creditCardSettings||{openingMonth:'2026-01',openingAmount:0},
+    reminders:Array.isArray(snapshot.reminders)?snapshot.reminders:[],reminderOccurrences:Array.isArray(snapshot.reminderOccurrences)?snapshot.reminderOccurrences:[]};
   ready=true;$('connection-error').classList.add('hidden');
 }
 async function refreshData(){
@@ -201,7 +206,7 @@ function catById(id){return data.categories.find(c=>c.id===id)||{name:'Uncategor
 function currentPlan(){return data.plans[selectedMonth]||{};}
 function monthEntries(m){return data.entries.filter(e=>e.date.slice(0,7)===m);}
 function categoryName(e){return catById(e.categoryId).name;}
-function render(){syncCalendarSelection();renderDashboard();renderCategorySelects();renderHistory();renderQuickRepeat();renderSettingsCategories();renderPlan();renderBudgets();renderAnalytics();}
+function render(){syncCalendarSelection();renderDashboard();renderCategorySelects();renderHistory();renderQuickRepeat();renderSettingsCategories();renderPlan();renderBudgets();renderAnalytics();renderPlanner();}
 function own(o,k){return Object.prototype.hasOwnProperty.call(o||{},k);}
 function budgetRule(id,month=selectedMonth){
   const overrides=(data.categoryBudgetOverrides||{})[month]||{},defaults=data.categoryBudgets||{};
@@ -555,7 +560,7 @@ function navigate(view){
   document.querySelectorAll('.nav-item').forEach(el=>el.classList.toggle('active',el.dataset.nav===view));
   if(view==='budgets'){$('budget-scope').value='month';renderBudgets();}
   if(view==='analytics')renderAnalytics();
-  if(view==='history')renderHistory();if(view==='settings')renderPlan();
+  if(view==='history')renderHistory();if(view==='settings')renderPlan();if(view==='planner')renderPlanner();
   window.scrollTo({top:0,behavior:'auto'});
 }
 function clearForm(){editingId=null;$('expense-form').reset();$('entry-is-credit-card').checked=false;$('entry-date').value=monthStartDate();$('form-title').textContent='Add an expense';$('entry-save').textContent='Save expense ✓';$('cancel-edit').classList.add('hidden');entryKindLabel();}
@@ -592,8 +597,15 @@ function cleanImported(raw){
        !Number.isFinite(Number(c.openingAmount))||Number(c.openingAmount)<0)throw Error('Invalid card opening settings in backup.');
     creditCardSettings={openingMonth:c.openingMonth,openingAmount:Number(c.openingAmount)};
   }
-  return {version:5,entries,categories,plans,categoryBudgets:cleanedDefaults,categoryBudgetOverrides:cleanedOverrides,
-    ...(creditCardSettings?{creditCardSettings}:{})};
+  const plannerFields={};
+  // Older backups have no Planner arrays; omitting both explicitly preserves live Planner rows on restore.
+  if(raw.reminders!==undefined || raw.reminderOccurrences!==undefined){
+    if(!Array.isArray(raw.reminders)||!Array.isArray(raw.reminderOccurrences))throw Error('Invalid planner backup.');
+    plannerFields.reminders=raw.reminders;
+    plannerFields.reminderOccurrences=raw.reminderOccurrences;
+  }
+  return {version:6,entries,categories,plans,categoryBudgets:cleanedDefaults,categoryBudgetOverrides:cleanedOverrides,
+    ...(creditCardSettings?{creditCardSettings}:{}),...plannerFields};
 }
 async function readFile(file){if(!file)return '';if(file.size>15*1024*1024)throw Error('File exceeds the 15 MB import limit.');return await file.text();}
 function parseCSV(raw){
@@ -607,7 +619,7 @@ function parseCSV(raw){
 async function importJson(file){
   const contents=await readFile(file),blob=JSON.parse(contents),incoming=cleanImported(blob.data||blob);
   if(!confirm(`Replace ALL records in your Google Sheet with this backup (${incoming.entries.length} entries)? ${(!blob.data&&!blob.categoryBudgets&&!blob.categoryBudgetOverrides)||(blob.data&&!blob.data.categoryBudgets)?'This older backup has no V3 category budgets, so those will be cleared. ':''}Export a JSON backup first.`))return;
-  if(!confirm('FINAL CONFIRMATION: the current Google Sheet transactions, categories and budgets will be overwritten.'))return;
+  if(!confirm('FINAL CONFIRMATION: transactions, categories and budgets will be overwritten. Planner data is replaced only by a V3.4 backup; older backups preserve it.'))return;
   await writeData('restoreBackup',[incoming],()=>{
     selectedMonth=localMonth(new Date());followCurrentMonth=true;$('history-month').value=selectedMonth;clearForm();navigate('home');
   },'Google Sheet restored successfully.');
@@ -630,7 +642,126 @@ async function importCsv(file){
     selectedMonth=staged.at(-1).date.slice(0,7);followCurrentMonth=false;$('history-month').value=selectedMonth;navigate('history');
   },`${staged.length} entries imported to Google Sheets.`);
 }
+/* Planned Expenses: independent read-only calendar until a user explicitly saves an item or Done status.
+ * No alerts, time triggers, localStorage, email or automatic posting to Transactions. */
+const PLAN_GROUPS={Insurance:{icon:'shield',tone:'violet'},Vehicle:{icon:'bike',tone:'amber'},Bills:{icon:'calendar-days',tone:'sky'},Family:{icon:'house',tone:'coral'},Savings:{icon:'coins',tone:'green'},Other:{icon:'wallet',tone:'sky'}};
+const PLAN_REPEAT={once:'One time',yearly:'Every year',monthly:'Every month',semiannual:'Every 6 months'};
+function plannerDueDay(item,month){
+  if(!item.dueDay)return '';
+  const [y,m]=month.split('-').map(Number),last=new Date(y,m,0).getDate();
+  return `${Math.min(Number(item.dueDay),last)} ${MONTH_OPTIONS[m-1].slice(0,3)}`;
+}
+function plannerApplies(item,month){
+  if(!validMonth(month)||!validMonth(item.startMonth)||month<item.startMonth)return false;
+  const [y,m]=month.split('-').map(Number),[sy,sm]=item.startMonth.split('-').map(Number),gap=(y-sy)*12+m-sm;
+  return item.recurrence==='monthly'||(item.recurrence==='yearly'&&gap%12===0)||
+    (item.recurrence==='semiannual'&&gap%6===0)||(item.recurrence==='once'&&gap===0);
+}
+function plannerItems(month){return (data.reminders||[]).filter(x=>plannerApplies(x,month)).sort((a,b)=>
+  (Number(a.dueDay)||99)-(Number(b.dueDay)||99)||a.title.localeCompare(b.title));}
+function plannerDone(id,month){return (data.reminderOccurrences||[]).some(x=>x.reminderId===id&&x.month===month&&x.status==='Done');}
+function plannerKnownAmount(items){return items.reduce((sum,x)=>sum+(x.estimatedAmount===null||x.estimatedAmount===undefined?0:Number(x.estimatedAmount)||0),0);}
+function plannerIcon(item){const p=PLAN_GROUPS[item.category]||{icon:'calendar-check',tone:'green'};
+  return `<span class="planner-entry-icon tone-${p.tone}">${iconMarkup(p.icon)}</span>`;}
+function plannerItemMarkup(item,month){
+  const done=plannerDone(item.id,month),day=plannerDueDay(item,month),repeat=PLAN_REPEAT[item.recurrence]||'One time';
+  const amount=item.estimatedAmount===null||item.estimatedAmount===undefined?'Amount not set':money(item.estimatedAmount);
+  return `<article class="planner-item ${done?'is-done':''}">
+    ${plannerIcon(item)}<div class="planner-item-main"><div class="planner-item-head"><strong>${esc(item.title)}</strong><span class="planner-item-amount">${esc(amount)}</span></div>
+    <p class="planner-item-sub">${esc(item.category||'General')}${day?' · '+esc(day):''}</p>
+    <div class="planner-item-badges"><span>${iconMarkup('refresh-cw')} ${esc(repeat)}</span>${done?'<span class="done-badge">✓ Done this month</span>':''}</div>
+    ${item.notes?`<p class="planner-item-note">${esc(item.notes)}</p>`:''}
+    <div class="planner-item-actions"><button type="button" class="planner-done ${done?'is-done':''}" data-plan-done="${esc(item.id)}" data-plan-month="${esc(month)}">${done?'✓ Mark pending':'✓ Mark done'}</button><button type="button" class="planner-small-action" data-plan-edit="${esc(item.id)}">${iconMarkup('pencil')} Edit</button><button type="button" class="planner-small-action danger" data-plan-delete="${esc(item.id)}">${iconMarkup('trash-2')} Delete</button></div>
+    </div></article>`;
+}
+function plannerPeriod(month,delta){const [y,m]=month.split('-').map(Number);return localMonth(new Date(y,m-1+delta,1));}
+function plannerChooseMonth(month,follow=false){if(!validMonth(month)||Number(month.slice(0,4))<FIRST_YEAR)return;plannerMonth=month;plannerYear=Number(month.slice(0,4));plannerFollowCurrent=follow;renderPlanner();}
+function plannerSetMode(mode){plannerMode=mode==='year'?'year':'month';plannerYear=Number(plannerMonth.slice(0,4));renderPlanner();}
+function renderPlanner(){
+  const month=plannerMonth,year=plannerYear,items=plannerMode==='month'?plannerItems(month):
+    Array.from({length:12},(_,i)=>plannerItems(`${year}-${String(i+1).padStart(2,'0')}`)).flat();
+  $('planner-mode-month').classList.toggle('active',plannerMode==='month');$('planner-mode-year').classList.toggle('active',plannerMode==='year');
+  $('planner-mode-month').setAttribute('aria-pressed',String(plannerMode==='month'));
+  $('planner-mode-year').setAttribute('aria-pressed',String(plannerMode==='year'));
+  $('planner-year-selector').classList.toggle('hidden',plannerMode!=='year');
+  const yearSelect=$('planner-year'),maxY=Math.max(new Date().getFullYear()+3,year+1,FIRST_YEAR+1);
+  yearSelect.innerHTML=Array.from({length:maxY-FIRST_YEAR+1},(_,i)=>`<option value="${FIRST_YEAR+i}">${FIRST_YEAR+i}</option>`).join('');yearSelect.value=String(year);
+  $('planner-month-picker').value=month;$('planner-month-picker').classList.toggle('hidden',plannerMode==='year');
+  $('planner-period-title').textContent=plannerMode==='month'?prettyMonth(month):`Year ${year}`;
+  $('planner-prev').disabled=plannerMode==='year'?year<=FIRST_YEAR:month<=`${FIRST_YEAR}-01`;
+  $('planner-count').textContent=String(items.length);$('planner-amount').textContent=money(plannerKnownAmount(items));
+  const out=$('planner-content');
+  if(plannerMode==='month'){
+    const done=items.filter(x=>plannerDone(x.id,month)).length;
+    out.innerHTML=`<div class="planner-list-title"><h2>${esc(prettyMonth(month))}</h2><span>${done} of ${items.length} done</span></div>`+
+      (items.length?`<div class="planner-list">${items.map(x=>plannerItemMarkup(x,month)).join('')}</div>`:
+       `<div class="panel planner-empty">${iconMarkup('calendar-check')}<strong>No planned expenses this month</strong><span>Add a one-time or recurring item whenever you want.</span></div>`);
+  }else{
+    out.innerHTML=`<div class="planner-list-title"><h2>Yearly overview · ${year}</h2><span>Tap a month to open it</span></div>`+
+      `<div class="panel planner-year-list">${Array.from({length:12},(_,i)=>{
+        const m=`${year}-${String(i+1).padStart(2,'0')}`,entries=plannerItems(m),amount=plannerKnownAmount(entries);
+        return `<button type="button" class="planner-year-row" data-plan-open-month="${m}"><span class="planner-month-pill mp-${i%6}">${MONTH_OPTIONS[i].slice(0,3)}</span><span class="planner-year-info"><strong>${MONTH_OPTIONS[i]}</strong><small>${entries.length?`${entries.length} planned · ${entries.filter(x=>plannerDone(x.id,m)).length} done`:'No planned expenses'}</small></span><span class="planner-year-amount">${entries.length?money(amount):'—'}</span>${iconMarkup('chevron-right')}</button>`;
+      }).join('')}</div>`;
+  }
+  $('planner-form').classList.toggle('hidden',!plannerFormOpen);
+}
+function plannerResetForm(){editingReminderId=null;plannerFormOpen=false;$('planner-form').reset();$('planner-form-heading').textContent='Add planned expense';$('planner-save').textContent='Save planned expense';$('planner-start-month').value=plannerMonth;$('planner-frequency').value='yearly';renderPlanner();}
+function plannerOpenEditor(id){
+  editingReminderId=id||null;plannerFormOpen=true;$('planner-form').reset();
+  const obj=id?(data.reminders||[]).find(x=>x.id===id):null;
+  if(id&&!obj){toast('Planned expense no longer available. Refresh.');return;}
+  $('planner-form-heading').textContent=obj?'Edit planned expense':'Add planned expense';$('planner-save').textContent=obj?'Save changes':'Save planned expense';
+  $('planner-title').value=obj?.title||'';
+  $('planner-category').value=obj?.category||'';
+  if(obj?.category&&!Array.from($('planner-category').options).some(o=>o.value===obj.category)){
+    $('planner-category').add(new Option(obj.category,obj.category));$('planner-category').value=obj.category;
+  }
+  $('planner-estimate').value=obj?.estimatedAmount??'';$('planner-start-month').value=obj?.startMonth||plannerMonth;
+  $('planner-frequency').value=obj?.recurrence||'yearly';$('planner-due-day').value=obj?.dueDay??'';$('planner-notes').value=obj?.notes||'';
+  renderPlanner();$('planner-form').scrollIntoView({behavior:'smooth',block:'start'});$('planner-title').focus();
+}
+function wirePlanner(){
+  $('planner-mode-month').addEventListener('click',()=>plannerSetMode('month'));
+  $('planner-mode-year').addEventListener('click',()=>plannerSetMode('year'));
+  $('planner-month-picker').addEventListener('change',()=>plannerChooseMonth($('planner-month-picker').value));
+  $('planner-year').addEventListener('change',()=>{plannerYear=Number($('planner-year').value);plannerMonth=`${plannerYear}-${plannerMonth.slice(5)}`;plannerFollowCurrent=false;renderPlanner();});
+  $('planner-prev').addEventListener('click',()=>{if(plannerMode==='month')plannerChooseMonth(plannerPeriod(plannerMonth,-1));else if(plannerYear>FIRST_YEAR){plannerYear--;plannerMonth=`${plannerYear}-${plannerMonth.slice(5)}`;plannerFollowCurrent=false;renderPlanner();}});
+  $('planner-next').addEventListener('click',()=>{if(plannerMode==='month')plannerChooseMonth(plannerPeriod(plannerMonth,1));else{plannerYear++;plannerMonth=`${plannerYear}-${plannerMonth.slice(5)}`;plannerFollowCurrent=false;renderPlanner();}});
+  $('planner-today').addEventListener('click',()=>{plannerSetMode('month');plannerChooseMonth(localMonth(new Date()),true);});
+  $('planner-create').addEventListener('click',()=>plannerOpenEditor(null));
+  ['planner-close','planner-cancel'].forEach(id=>$(id).addEventListener('click',plannerResetForm));
+  $('planner-form').addEventListener('submit',async e=>{
+    e.preventDefault();if(!ready||busy)return;
+    const payload={id:editingReminderId,title:$('planner-title').value.trim(),category:$('planner-category').value,
+      estimatedAmount:$('planner-estimate').value,startMonth:$('planner-start-month').value,dueDay:$('planner-due-day').value,
+      recurrence:$('planner-frequency').value,notes:$('planner-notes').value.trim()};
+    if(!payload.title||!validMonth(payload.startMonth)||Number(payload.startMonth.slice(0,4))<FIRST_YEAR){toast('Enter a title and valid month.');return;}
+    if(payload.estimatedAmount!==''&&(!Number.isFinite(Number(payload.estimatedAmount))||Number(payload.estimatedAmount)<0)){toast('Invalid planned amount.');return;}
+    if(payload.dueDay!==''&&(!Number.isInteger(Number(payload.dueDay))||Number(payload.dueDay)<1||Number(payload.dueDay)>31)){toast('Due day must be 1–31.');return;}
+    await writeData('saveExpenseReminder',[payload],()=>{
+      // Newly saved items are immediately visible at their selected start month.
+      plannerMonth=payload.startMonth;plannerYear=Number(payload.startMonth.slice(0,4));plannerFollowCurrent=false;plannerMode='month';
+      plannerResetForm();navigate('planner');
+    },editingReminderId?'Planned expense updated.':'Planned expense saved.');
+  });
+  $('planner-content').addEventListener('click',async event=>{
+    const open=event.target.closest('[data-plan-open-month]');if(open){plannerMode='month';plannerChooseMonth(open.dataset.planOpenMonth);return;}
+    if(!ready||busy)return;
+    const edit=event.target.closest('[data-plan-edit]');if(edit){plannerOpenEditor(edit.dataset.planEdit);return;}
+    const del=event.target.closest('[data-plan-delete]');if(del){
+      const item=(data.reminders||[]).find(x=>x.id===del.dataset.planDelete);if(!item)return;
+      if(!confirm(`Delete “${item.title}” and all its recurring months/Done history? This will not delete any actual expenses.`))return;
+      await writeData('deleteExpenseReminder',[item.id],()=>plannerResetForm(),'Planned expense deleted.');return;
+    }
+    const done=event.target.closest('[data-plan-done]');if(done){
+      const id=done.dataset.planDone,month=done.dataset.planMonth;
+      await writeData('setReminderDone',[id,month,!plannerDone(id,month)],null,'Completion updated for '+prettyMonth(month)+'.');
+    }
+  });
+}
+
 function wire(){
+  wirePlanner();
   $('pin-form').addEventListener('submit',unlockWithPin);
   document.querySelectorAll('[data-nav]').forEach(el=>el.addEventListener('click',()=>{if(el.dataset.nav==='add'&&editingId)clearForm();navigate(el.dataset.nav);}));
   $('brand-home').addEventListener('click',()=>navigate('home'));
@@ -706,7 +837,7 @@ function wire(){
   $('refresh-data').addEventListener('click',refreshData);
   $('clear-all').addEventListener('click',async ()=>{
     if(!ready||busy)return;
-    if(!confirm('Delete ALL Google Sheet expenses, budgets and custom categories? Download a JSON backup first.'))return;
+    if(!confirm('Delete ALL Google Sheet expenses, budgets, planned expenses and custom categories? Download a JSON backup first.'))return;
     if(!confirm('FINAL CONFIRMATION: This cannot be undone without a backup.'))return;
     await writeData('clearAllData',[],()=>{
       selectedMonth=localMonth(new Date());followCurrentMonth=true;$('history-month').value=selectedMonth;clearForm();navigate('home');
