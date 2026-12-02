@@ -13,7 +13,9 @@ const SHEETS = Object.freeze({
   plans: ['Month', 'Income', 'Budget'],
   categoryBudgets: ['CategoryID', 'Budget'],
   categoryBudgetOverrides: ['Month', 'CategoryID', 'Budget'],
-  creditCardSettings: ['Key', 'Value']
+  creditCardSettings: ['Key', 'Value'],
+  expenseReminders: ['ID', 'Title', 'Category', 'EstimatedAmount', 'StartMonth', 'DueDay', 'Recurrence', 'Notes', 'CreatedAt', 'UpdatedAt'],
+  reminderOccurrences: ['ReminderID', 'Month', 'Status', 'CompletedAt']
 });
 const SEED_CATEGORIES = [
   ['Plot EMI','expense'], ['Wifi','expense'], ['Gas','expense'],
@@ -120,7 +122,7 @@ function setupDatabase() {
     }
     // Store all columns as text except numeric Amount, Income, Budget.
     tab.getRange(2, 1, Math.max(tab.getMaxRows() - 1, 1), hdr.length).setNumberFormat('@');
-    const numeric = key === 'transactions' ? [4] : key === 'plans' ? [2, 3] : key === 'categoryBudgets' ? [2] : key === 'categoryBudgetOverrides' ? [3] : [];
+    const numeric = key === 'transactions' ? [4] : key === 'plans' ? [2, 3] : key === 'categoryBudgets' ? [2] : key === 'categoryBudgetOverrides' ? [3] : key === 'expenseReminders' ? [4] : [];
     numeric.forEach(c => tab.getRange(2, c, Math.max(tab.getMaxRows() - 1, 1), 1).setNumberFormat('#,##0.00'));
     tab.autoResizeColumns(1, hdr.length);
   });
@@ -155,7 +157,7 @@ function masterBudgetEligible_(category) {
   return !!category && (category.kind === 'expense' || category.kind === 'investment' || isCardBillCategory_(category));
 }
 function cardFlag_(v) { return v === true || v === 1 || /^(true|yes|1)$/i.test(String(v == null ? '' : v).trim()); }
-function sheetName_(key) { return {transactions:'Transactions', categories:'Categories', plans:'Plans',categoryBudgets:'CategoryBudgets',categoryBudgetOverrides:'CategoryBudgetOverrides',creditCardSettings:'CreditCardSettings'}[key]; }
+function sheetName_(key) { return {transactions:'Transactions', categories:'Categories', plans:'Plans',categoryBudgets:'CategoryBudgets',categoryBudgetOverrides:'CategoryBudgetOverrides',creditCardSettings:'CreditCardSettings',expenseReminders:'ExpenseReminders',reminderOccurrences:'ReminderOccurrences'}[key]; }
 function ensureBudgetSheets_(ss) {
   ['categoryBudgets','categoryBudgetOverrides'].forEach(key => {
     const name=sheetName_(key), headers=SHEETS[key];
@@ -189,6 +191,100 @@ function cardOpening_(ss) {
   }
   return {openingMonth,openingAmount};
 }
+/** Planner is read on demand with the normal authenticated snapshot. Nothing here schedules alerts. */
+function ensurePlannerSheets_(ss) {
+  ['expenseReminders','reminderOccurrences'].forEach(key => {
+    const name=sheetName_(key), headers=SHEETS[key];
+    let sh=ss.getSheetByName(name);
+    if(!sh)sh=ss.insertSheet(name);
+    if(sh.getLastRow()===0){
+      sh.getRange(1,1,1,headers.length).setValues([headers]);
+      sh.getRange(1,1,1,headers.length).setFontWeight('bold').setBackground('#dff3e8');
+      sh.setFrozenRows(1);
+    }else if(sh.getRange(1,1,1,headers.length).getDisplayValues()[0].join('|')!==headers.join('|')){
+      throw Error('Unexpected planner tab header: '+name+'. No data modified.');
+    }
+  });
+}
+const PLANNER_FREQUENCIES = Object.freeze(['once','yearly','monthly','semiannual']);
+function plannerScheduled_(reminder, month) {
+  if(!isMonth_(month) || !isMonth_(reminder.startMonth) || month<reminder.startMonth)return false;
+  const [sy,sm]=reminder.startMonth.split('-').map(Number),[y,m]=month.split('-').map(Number);
+  const delta=(y-sy)*12+(m-sm);
+  return reminder.recurrence==='monthly' || (reminder.recurrence==='yearly' && delta%12===0) ||
+    (reminder.recurrence==='semiannual' && delta%6===0) || (reminder.recurrence==='once' && delta===0);
+}
+function validatedReminder_(raw) {
+  if(!raw || typeof raw!=='object' || Array.isArray(raw))throw Error('Invalid planned expense.');
+  const title=text_(raw.title,80,'planned expense title',true);
+  const category=text_(raw.category,40,'planned expense category',false);
+  const startMonth=text_(raw.startMonth,7,'planned month',true);
+  if(!isMonth_(startMonth)||Number(startMonth.slice(0,4))<2026)throw Error('Invalid planned month; choose 2026 or later.');
+  const recurrence=text_(raw.recurrence,20,'repeat pattern',true);
+  if(PLANNER_FREQUENCIES.indexOf(recurrence)<0)throw Error('Invalid repeat pattern.');
+  const day=(raw.dueDay===null||raw.dueDay===undefined||raw.dueDay==='')?'':Number(raw.dueDay);
+  if(day!==''&&(!Number.isInteger(day)||day<1||day>31))throw Error('Due day must be between 1 and 31.');
+  const amount=(raw.estimatedAmount===''||raw.estimatedAmount===null||raw.estimatedAmount===undefined)?'':asNumber_(raw.estimatedAmount,'planned amount',999999999);
+  return {title,category,startMonth,recurrence,dueDay:day,estimatedAmount:amount,notes:text_(raw.notes,240,'planner notes',false)};
+}
+function snapshotReminders_(ss) {
+  return readRows_(ss,'expenseReminders').filter(r=>r[0]).map(r=>({
+    id:r[0],title:r[1],category:r[2]||'',estimatedAmount:r[3]===''?null:Number(String(r[3]).replace(/,/g,'')),
+    startMonth:r[4],dueDay:r[5]===''?null:Number(r[5]),recurrence:r[6],notes:r[7]||'',createdAt:r[8]||'',updatedAt:r[9]||''
+  }));
+}
+function snapshotReminderOccurrences_(ss) {
+  return readRows_(ss,'reminderOccurrences').filter(r=>r[0]&&isMonth_(r[1])&&r[2]==='Done')
+    .map(r=>({reminderId:r[0],month:r[1],status:'Done',completedAt:r[3]||''}));
+}
+function saveExpenseReminder(session, raw) {
+  requireSession_(session);
+  return lockRun_(function(){
+    const clean=validatedReminder_(raw),ss=db_(),sh=ss.getSheetByName('ExpenseReminders');
+    const rows=readRows_(ss,'expenseReminders');
+    const existingId=raw.id?text_(raw.id,100,'reminder ID',true):'';
+    const index=existingId?rows.findIndex(r=>r[0]===existingId):-1;
+    if(existingId && index<0)throw Error('Planned expense no longer exists. Refresh.');
+    if(!existingId && rows.length>=1500)throw Error('Planned expense limit reached.');
+    const id=existingId||guid_(),now=stamp_();
+    const values=[safeCell_(id),safeCell_(clean.title),safeCell_(clean.category),clean.estimatedAmount,
+      clean.startMonth,clean.dueDay,clean.recurrence,safeCell_(clean.notes),index<0?now:rows[index][8],now];
+    if(index<0)sh.appendRow(values);else sh.getRange(index+2,1,1,10).setValues([values]);
+    SpreadsheetApp.flush();return snapshot_(ss);
+  });
+}
+function deleteExpenseReminder(session, id) {
+  requireSession_(session);
+  return lockRun_(function(){
+    const cleanId=text_(id,100,'reminder ID',true),ss=db_();
+    const sh=ss.getSheetByName('ExpenseReminders'),idx=readRows_(ss,'expenseReminders').findIndex(r=>r[0]===cleanId);
+    if(idx<0)throw Error('Planned expense not found. Refresh.');
+    // Delete status rows first; a deleted series must not leave orphaned month history.
+    const occurrences=readRows_(ss,'reminderOccurrences'),status=ss.getSheetByName('ReminderOccurrences');
+    for(let i=occurrences.length-1;i>=0;i--)if(occurrences[i][0]===cleanId)status.deleteRow(i+2);
+    sh.deleteRow(idx+2);
+    SpreadsheetApp.flush();return snapshot_(ss);
+  });
+}
+function setReminderDone(session, id, month, done) {
+  requireSession_(session);
+  return lockRun_(function(){
+    const cleanId=text_(id,100,'reminder ID',true);
+    if(typeof done!=='boolean'||!isMonth_(month)||Number(month.slice(0,4))<2026)throw Error('Invalid month or completion status.');
+    const ss=db_(),rem=snapshotReminders_(ss).find(x=>x.id===cleanId);
+    if(!rem)throw Error('Planned expense was deleted. Refresh.');
+    if(!plannerScheduled_(rem,month))throw Error('This reminder is not scheduled in the selected month.');
+    const sh=ss.getSheetByName('ReminderOccurrences'),rows=readRows_(ss,'reminderOccurrences');
+    const idx=rows.findIndex(r=>r[0]===cleanId&&r[1]===month);
+    if(done){
+      if(idx<0){
+        if(rows.length>=5000)throw Error('Completion history limit reached.');
+        sh.appendRow([safeCell_(cleanId),month,'Done',stamp_()]);
+      }else sh.getRange(idx+2,1,1,4).setValues([[safeCell_(cleanId),month,'Done',stamp_()]]);
+    }else if(idx>=0)sh.deleteRow(idx+2);
+    SpreadsheetApp.flush();return snapshot_(ss);
+  });
+}
 function db_() {
   const id = PropertiesService.getScriptProperties().getProperty('GHAR_KHARCHA_SHEET_ID');
   if (!id) throw Error('Database not configured. Run setupDatabase from the Apps Script editor once.');
@@ -197,6 +293,7 @@ function db_() {
   ensureTransactionsSchema_(ss);
   ensureBudgetSheets_(ss);
   ensureCreditCardSettingsSheet_(ss);
+  ensurePlannerSheets_(ss);
   return ss;
 }
 function readRows_(ss, key) {
@@ -269,10 +366,11 @@ function snapshot_(ss) {
     }
   });
   return {
-    version:5,
-    capabilities:{creditCardFlag:true,allCategoryBudgets:true,cardOpeningBalance:true,financialReconciliation:true},
+    version:6,
+    capabilities:{creditCardFlag:true,allCategoryBudgets:true,cardOpeningBalance:true,financialReconciliation:true,plannedExpenses:true},
     entries, categories, plans, categoryBudgets, categoryBudgetOverrides,
-    creditCardSettings:cardOpening_(ss)
+    creditCardSettings:cardOpening_(ss),
+    reminders:snapshotReminders_(ss),reminderOccurrences:snapshotReminderOccurrences_(ss)
   };
 }
 /** Called on app startup and by Refresh. */
@@ -475,7 +573,29 @@ function validateSnapshot_(raw) {
         Number(c.openingMonth.slice(0,4)) < 2026) throw Error('Invalid credit card opening settings.');
     creditCardSettings={openingMonth:c.openingMonth,openingAmount:asNumber_(c.openingAmount,'opening outstanding',999999999)};
   }
-  return {entries,categories,plans,categoryBudgets:defaultRules,categoryBudgetOverrides:overrideRules,creditCardSettings};
+  // Legacy pre-V3.4 backups do not include these arrays: do not erase a user's newer planner data.
+  let reminders=null,reminderOccurrences=null;
+  if(raw.reminders!==undefined || raw.reminderOccurrences!==undefined){
+    if(!Array.isArray(raw.reminders)||!Array.isArray(raw.reminderOccurrences)||raw.reminders.length>1500||raw.reminderOccurrences.length>5000)
+      throw Error('Invalid planner backup.');
+    const used=new Set();
+    reminders=raw.reminders.map(r=>{
+      const id=text_(r.id,100,'reminder ID',true),v=validatedReminder_(r);
+      if(used.has(id))throw Error('Duplicate reminder ID in backup.');
+      used.add(id);
+      return {id,...v,createdAt:String(r.createdAt||stamp_()).slice(0,40),updatedAt:String(r.updatedAt||stamp_()).slice(0,40)};
+    });
+    const byId=new Map(reminders.map(r=>[r.id,r])),usedKeys=new Set();
+    reminderOccurrences=raw.reminderOccurrences.map(o=>{
+      const id=text_(o.reminderId,100,'status reminder ID',true),month=text_(o.month,7,'status month',true);
+      const key=id+'|'+month;
+      if(!byId.has(id)||!plannerScheduled_(byId.get(id),month)||o.status!=='Done'||usedKeys.has(key))
+        throw Error('Invalid planner completion history in backup.');
+      usedKeys.add(key);
+      return {reminderId:id,month,status:'Done',completedAt:String(o.completedAt||stamp_()).slice(0,40)};
+    });
+  }
+  return {entries,categories,plans,categoryBudgets:defaultRules,categoryBudgetOverrides:overrideRules,creditCardSettings,reminders,reminderOccurrences};
 }
 function replaceData_(ss,clean) {
   // Confirmed backup/restore operation. Restore is NOT an atomic Sheets transaction.
@@ -486,6 +606,10 @@ function replaceData_(ss,clean) {
     categoryBudgets:Object.entries(clean.categoryBudgets||{}).map(([id,n])=>[safeCell_(id),n]),
     categoryBudgetOverrides:Object.entries(clean.categoryBudgetOverrides||{}).flatMap(([m,rules])=>Object.entries(rules).map(([id,n])=>[m,safeCell_(id),n]))
   };
+  if(clean.reminders!==null && clean.reminderOccurrences!==null){
+    map.expenseReminders=clean.reminders.map(r=>[safeCell_(r.id),safeCell_(r.title),safeCell_(r.category),r.estimatedAmount,r.startMonth,r.dueDay,r.recurrence,safeCell_(r.notes),r.createdAt,r.updatedAt]);
+    map.reminderOccurrences=clean.reminderOccurrences.map(o=>[safeCell_(o.reminderId),o.month,'Done',o.completedAt]);
+  }
   if (clean.creditCardSettings) map.creditCardSettings = [
     ['OpeningMonth',clean.creditCardSettings.openingMonth],
     ['OpeningAmount',String(clean.creditCardSettings.openingAmount)]
@@ -550,7 +674,7 @@ function clearAllData(session) {
   requireSession_(session);
   return lockRun_(function() {
     const ss=db_();
-    const clean={entries:[],categories:SEED_CATEGORIES.map((p,i)=>({id:'cat_'+i,name:p[0],kind:p[1]})),plans:{},categoryBudgets:{},categoryBudgetOverrides:{},creditCardSettings:{openingMonth:'2026-01',openingAmount:0}};
+    const clean={entries:[],categories:SEED_CATEGORIES.map((p,i)=>({id:'cat_'+i,name:p[0],kind:p[1]})),plans:{},categoryBudgets:{},categoryBudgetOverrides:{},creditCardSettings:{openingMonth:'2026-01',openingAmount:0},reminders:[],reminderOccurrences:[]};
     replaceData_(ss,clean);return snapshot_(ss);
   });
 }
